@@ -12,16 +12,17 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
-      - name: Run unit & interoperability test suite
+      - name: Run unit, interoperability, and CI security test suite
         run: python -m unittest discover -s tests -v
 
       - name: Validate workflow YAML syntax
@@ -31,7 +32,6 @@ jobs:
           try:
               import yaml
           except ImportError:
-              print('PyYAML not installed; installing...')
               import subprocess
               subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'pyyaml'])
               import yaml

@@ -21,9 +21,11 @@ issue-arbiter-skill/
 ├── scripts/
 │   ├── init_decisions.sh                # 加固版初始化脚本（交互/静默/局部修补/--reset）
 │   ├── repo_archaeology.sh              # 加固版考古脚本（<=150 行硬上限）
-│   └── issue_arbiter.py                 # 零依赖 Python 3.9+ CLI 引擎
+│   ├── issue_arbiter.py                 # 零依赖 Python 3.9+ CLI 引擎
+│   └── ci_guard.py                      # CI 安全守卫（关键词提取/回复消毒/确定性写入）
 ├── tests/
-│   └── test_issue_arbiter.py            # 25 项自动化单元测试与跨脚本互操作测试
+│   ├── test_issue_arbiter.py            # 25 项自动化单元测试与跨脚本互操作测试
+│   └── test_ci_security.py              # CI 工作流安全不变量与 ci_guard 单元测试
 └── .github/workflows/
     ├── arbiter-reusable.yml             # 供业务仓库调用的可复用工作流
     └── ci.yml                           # 本仓库 CI 测试与 YAML 校验
@@ -69,14 +71,15 @@ permissions:
   contents: write
   issues: write
   pull-requests: write
-  id-token: write
 
 jobs:
   call-arbiter:
-    uses: waterdolphinkiller/issue-arbiter-skill/.github/workflows/arbiter-reusable.yml@main
+    uses: waterdolphinkiller/issue-arbiter-skill/.github/workflows/arbiter-reusable.yml@<40-char-sha>
     with:
       default_stage: growth
       fetch_depth: 100
+      skill_ref: <40-char-sha>
+      dry_run: true  # 首次上线建议保持 true（仅写入 Actions Summary），验证无误后再改为 false
       issue_number: ${{ inputs.issue_number || '' }}
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -84,16 +87,17 @@ jobs:
 
 ## 触发方式 / Triggers
 
-- 给 Issue 打上 **`needs-arbiter`** 标签 → 自动执行裁决（内部裁决单写入 Step Summary，温和回复发到 Issue 评论区）。
-- 维护者（`OWNER` / `MEMBER` / `COLLABORATOR`）在 Issue 评论区输入 **`/arbiter`** → 手动触发裁决。
-- 维护者在 Issue 评论区输入 **`/arbiter-remember <规则说明>`** → 触发 Gate 5，通过 `validate-taste` 强校验后自动提 PR 更新 `.decisions/taste.jsonl`。
+- 给 Issue 打上 **`needs-arbiter`** 标签 → 自动执行裁决（`dry_run: true` 时仅写入 Step Summary 预览；设为 `false` 后才会把消毒过的模板 B 评论到 Issue）。
+- 维护者（`OWNER` / `MEMBER` / `COLLABORATOR`）在非 PR Issue 评论区输入 **`/arbiter`** → 手动触发裁决。
+- 仓库核心维护者（仅限 `OWNER` / `MEMBER`）在非 PR Issue 评论区输入 **`/arbiter-remember <规则说明>`** → 触发 Gate 5，由 LLM 返回结构化 JSON，再经 `ci_guard.py apply-taste` 确定性调用 `issue_arbiter.py add-taste --human-confirmed` 与 `validate-taste` 后自动提 PR 更新 `.decisions/taste.jsonl`。
 - 每季度 1 号 `02:00 UTC` 或无参手动 `workflow_dispatch` → 执行 **`/audit-deferred`** 僵尸议题巡检。
 
 ## 安全与三大必避坑 / Security & Key Pitfalls
 
 1. **避免浅克隆考古失明**：`actions/checkout@v4` 默认 `fetch-depth: 1` 会让 `git log -n 5` / `git log -S` 失效，可复用工作流已强制默认 `fetch_depth: 100`（可调为 `0` 全量历史）。
-2. **禁止 CI 放开 `Bash(*)` / 全局 `Write`**：`arbitrate` Job 零写权限运行，仅通过 `--allowedTools` 放行只读工具与受信任的 `repo_archaeology.sh` / `issue_arbiter.py` 只读子命令，并通过 `--json-schema` 的 `structured_output` 回传模板 A/B；外部 Issue 正文严格经 `env` + `jq` 隔离。
-3. **PR 写入前强校验**：`record-taste` Job 限制工具范围，且在 `create-pull-request@v7` 前强制校验仅 `.decisions/` 变更且通过 `issue_arbiter.py validate-taste --repo . --max-entries 30`；评论触发器同时排除 PR 评论（`!github.event.issue.pull_request`）。
+2. **LLM 零 `Bash` / 零 `Write` / 零 `Edit` / 零 `WebFetch`**：两个 Job 的只读证据收集与 `.decisions/taste.jsonl` 写入全部由外层确定性脚本（`repo_archaeology.sh`、`issue_arbiter.py`、`ci_guard.py`）完成，Claude 仅在 `arbitrate` 拥有 `Read,Grep,Glob,WebSearch`（`--max-turns 12`）、在 `record-taste` 拥有 `Read`（`--max-turns 8`），并显式配置 `--disallowedTools`、`timeout-minutes: 10` 与 `concurrency`。
+3. **无多余凭证、全量 SHA 锁定、回复确定性消毒**：移除不必要的 `id-token: write`，全部 Action 锁定 40 位 Commit SHA，默认 `dry_run: true`；公开发布前由 `ci_guard.py sanitize-reply` 硬拦截内部术语（`熵增税`/`ROI 不及格`/`伪需求`）、危险 URL 协议、可疑 query 参数、不安全 `http://` 与超长文本，并将裸 `@mention` 包裹为行内代码防刷屏。
+4. **PR 写入前强校验**：`record-taste` 仅限 `OWNER`/`MEMBER`，在 `create-pull-request` 前校验仅 `.decisions/` 变更（含重命名与未跟踪文件）且通过 `issue_arbiter.py validate-taste --repo . --max-entries 30`；满 30 条时自动拒绝追加并提示人工蒸馏。
 
 ## 本地作为 Agent Skill 安装 / Local Install
 
