@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://issue-arbiter.local/schemas/taste.schema.json",
+  "title": "Issue Arbiter L3 Taste Entry",
+  "description": "Schema for a single JSONL record stored in .decisions/taste.jsonl.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "scope",
+    "type",
+    "rule",
+    "created_at",
+    "ttl_days",
+    "flip_check"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^T-[0-9]{2,}$",
+      "description": "Unique rule identifier, e.g. T-01."
+    },
+    "scope": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S",
+        "not": {
+          "const": "*"
+        }
+      },
+      "description": "Non-empty list of path globs or labels. Bare global wildcard '*' is disallowed."
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "arch-constraint",
+        "dependency-ban",
+        "api-ergonomics",
+        "runtime-quirk"
+      ],
+      "description": "Category of the engineering taste constraint."
+    },
+    "rule": {
+      "type": "string",
+      "minLength": 8,
+      "description": "Conditional rule text explaining premise, action, and physical/maintenance cost reason."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "ISO calendar date (YYYY-MM-DD) when the rule was recorded or last renewed."
+    },
+    "ttl_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3650,
+      "description": "Half-life in days (typically 90 for runtime/dependency quirks, 365 for architecture boundaries)."
+    },
+    "flip_check": {
+      "type": "string",
+      "minLength": 4,
+      "description": "Concrete, verifiable condition that would invalidate or trigger review of this rule."
+    },
+    "source_issue": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Optional provenance reference such as '#204' or an Issue/PR URL."
+    }
+  }
+}

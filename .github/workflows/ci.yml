@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit & interoperability test suite
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate workflow YAML syntax
+        run: |
+          python -c "
+          import pathlib, sys
+          try:
+              import yaml
+          except ImportError:
+              print('PyYAML not installed; installing...')
+              import subprocess
+              subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'pyyaml'])
+              import yaml
+          for p in sorted(pathlib.Path('.github/workflows').glob('*.yml')):
+              yaml.safe_load(p.read_text(encoding='utf-8'))
+              print(f'YAML OK: {p}')
+          "
