@@ -148,7 +148,7 @@ class TestStaticAndSpecAudit(unittest.TestCase):
         for path in sorted(SKILL_ROOT.rglob("*")):
             if not path.is_file():
                 continue
-            if "__pycache__" in path.parts or path.suffix == ".pyc":
+            if ".git" in path.parts or "__pycache__" in path.parts or path.suffix == ".pyc":
                 continue
             raw = path.read_bytes()
             rel = path.relative_to(SKILL_ROOT).as_posix()
